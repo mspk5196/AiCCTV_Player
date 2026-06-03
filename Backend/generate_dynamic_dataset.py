@@ -1,7 +1,9 @@
-import csv, sys, random, datetime as dt
+import csv, sys, random, datetime as dt, os
 
 # Configuration
-OUTPUT_FILE = 'generated_playback_dataset.csv'
+DATA_DIR = os.getenv('NLP_DATA_DIR', os.path.join(os.path.dirname(__file__), 'data'))
+os.makedirs(DATA_DIR, exist_ok=True)
+OUTPUT_FILE = os.getenv('DATASET_OUTPUT', os.path.join(DATA_DIR, 'generated_playback_dataset.csv'))
 SEED = 42
 random.seed(SEED)
 

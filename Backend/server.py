@@ -10,15 +10,19 @@ except Exception as _torch_err:  # torch is optional; GPU features may be disabl
     torch = None  # type: ignore
     logging.warning(f"PyTorch not available: {_torch_err}. Running in CPU-only mode.")
 import uvicorn
+import sys
+CURR_DIR = os.path.dirname(__file__)
+if CURR_DIR and CURR_DIR not in sys.path:
+    sys.path.insert(0, CURR_DIR)
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 # Import the SpeechToText service from our new module
-from SpeechToText import WhisperSpeechToText
+from services.speech_to_text import WhisperSpeechToText
 try:
-    from nlp_commands import LocalNLP
+    from nlp.local_nlp import LocalNLP
 except Exception as e:
     LocalNLP = None  # type: ignore
     logging.warning(f"LocalNLP import failed: {e}")
@@ -110,13 +114,28 @@ else:
 # -------------------------------------------------------------
 # Playback success memory (adaptive ranking)
 # -------------------------------------------------------------
-SUCCESS_MEMORY_FILE = os.path.join(os.path.dirname(__file__), 'playback_success.json')
+DATA_DIR = os.getenv("NLP_DATA_DIR", os.path.join(os.path.dirname(__file__), 'data'))
+os.makedirs(DATA_DIR, exist_ok=True)
+SUCCESS_MEMORY_FILE = os.path.join(DATA_DIR, 'playback_success.json')
 
 def load_success_memory():
     try:
+        # Prefer new location under data/
         if os.path.isfile(SUCCESS_MEMORY_FILE):
             with open(SUCCESS_MEMORY_FILE, 'r', encoding='utf-8') as f:
                 return json.load(f)
+        # Fallback: old location alongside server.py
+        legacy_path = os.path.join(os.path.dirname(__file__), 'playback_success.json')
+        if os.path.isfile(legacy_path):
+            with open(legacy_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            # Migrate to new location on next save
+            try:
+                with open(SUCCESS_MEMORY_FILE, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2)
+            except Exception:
+                pass
+            return data
     except Exception:
         pass
     return {}

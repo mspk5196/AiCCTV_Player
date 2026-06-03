@@ -1,0 +1,5 @@
+text,intent,entities
+Hi  how are you?,playback,pred_score=0.7916
+Hello  how are you?,playback,pred_score=0.7952
+Cctv playback from 10 am to 5 pm,playback,start_time=10:00;end_time=17:00;pred_score=0.9348
+Play back in the morning from 10 o'clock in the. morning to 11 o' clock in the evening. Play back from 10 to 11 a.m. every day.,playback,part_of_day=morning;start_time=10:00;location=the;end_time=11:00;fallback_strategy=plus1h;pred_score=0.7857
