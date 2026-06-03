@@ -1,5 +1,6 @@
 from concurrent.futures import process
 from datetime import datetime, timedelta
+import asyncio
 import logging
 import json
 import os
@@ -15,9 +16,17 @@ CURR_DIR = os.path.dirname(__file__)
 if CURR_DIR and CURR_DIR not in sys.path:
     sys.path.insert(0, CURR_DIR)
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+try:
+    from slowapi import Limiter, _rate_limit_exceeded_handler
+    from slowapi.util import get_remote_address
+    from slowapi.errors import RateLimitExceeded
+    _rate_limiting_available = True
+except ImportError:
+    _rate_limiting_available = False
+    logging.warning("slowapi not installed — rate limiting disabled. Run: pip install slowapi")
 
 # Import the SpeechToText service from our new module
 from services.speech_to_text import WhisperSpeechToText
@@ -34,10 +43,35 @@ logger = logging.getLogger(__name__)
 # Initialize FastAPI app
 app = FastAPI(title="Local Whisper Server", version="1.0.0")
 
+# Rate limiter (slowapi) — 10 /transcribe requests per minute per IP
+if _rate_limiting_available:
+    _limiter = Limiter(key_func=get_remote_address, default_limits=[])
+    app.state.limiter = _limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+else:
+    _limiter = None
+
+# Semaphore: Whisper can only handle one transcription at a time on a single GPU/CPU.
+# Returns 503 immediately if another request is already being transcribed.
+_transcribe_semaphore = asyncio.Semaphore(1)
+
+# API key — set API_KEY env var to require callers to send X-API-Key header.
+# If not set, no key is required (suitable for LAN-only deployments).
+_API_KEY = os.getenv("API_KEY", "")
+
+def _check_api_key(request: Request):
+    if not _API_KEY:
+        return  # not configured — allow all
+    key = request.headers.get("X-API-Key", "")
+    if key != _API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
+
 # Add CORS middleware to allow React Native app to connect
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "*")
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()] if _raw_origins != "*" else ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify your app's origin explicitly
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -49,7 +83,7 @@ load_dotenv()
 # Define the Whisper model size for the server (can override via .env)
 # Use large-v3 for best EN/Tamil accuracy; GPU recommended
 MODEL_SIZE = os.getenv("WHISPER_MODEL", "large-v3")
-SERVER_HOST = os.getenv("WHISPER_HOST", "10.150.249.75")
+SERVER_HOST = os.getenv("WHISPER_HOST", "0.0.0.0")
 SERVER_PORT = int(os.getenv("WHISPER_PORT", "8000"))
 # Additional model settings from environment variables
 USE_AMP = os.getenv("USE_AMP", "true").lower() in ("true", "1", "yes")
@@ -149,6 +183,9 @@ def save_success_memory(data: dict):
 
 success_memory = load_success_memory()
 
+# Tracks the ISO timestamp of the most recent completed transcription
+_last_transcription_ts: str | None = None
+
 @app.post('/playback/mark_success')
 async def mark_playback_success(pattern: str = Form(...), channel: str = Form(...)):
     """Endpoint the client can call once a candidate URL is confirmed to play recorded video.
@@ -166,32 +203,49 @@ async def root():
 @app.get("/health")
 async def health_check():
     """Returns the health status of the server and Whisper model."""
-    if stt_service and stt_service.model: # Check if model was successfully loaded
-        return {"status": "healthy", "model": stt_service.model_size, "ready": True}
-    else:
-        # If model failed to load, the service is not fully ready for transcription
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "status": "unhealthy",
-                "model": MODEL_SIZE,
-                "ready": False,
-                "ffmpeg": shutil.which('ffmpeg'),
-                "error": "Whisper model not loaded"
-            }
-        )
+    gpu_available = False
+    gpu_name = None
+    try:
+        if torch is not None and hasattr(torch, 'cuda') and torch.cuda.is_available():
+            gpu_available = True
+            gpu_name = torch.cuda.get_device_name(0)
+    except Exception:
+        pass
 
-@app.post("/transcribe")
-async def transcribe_audio(
-    file: UploadFile = File(..., description="Audio file to transcribe (e.g., WAV, MP3, M4A)."),
-    language: str = Form("auto", description="Language hint for transcription (e.g., 'en', 'ta', or 'auto' for detection). Use 'ta' for Tamil when known."),
-    translate_if_tamil: bool = Form(False, description="If true and the detected/forced language is Tamil ('ta'), also return an English translation using Whisper's translate task."),
-    translation_mode: str = Form("high_level", description="Extended translation mode: none | literal | high_level. literal uses MarianMT (Helsinki-NLP) if installed; high_level adds summarization."),
-    run_nlp: bool = Form(True, description="Run local NLP intent/entity extraction on English text (translation/summary if available)."),
+    if stt_service and stt_service.model:
+        return {
+            "status": "healthy",
+            "model": stt_service.model_size,
+            "ready": True,
+            "gpu": gpu_available,
+            "gpu_name": gpu_name,
+            "last_transcription": _last_transcription_ts,
+            "busy": _transcribe_semaphore.locked(),
+        }
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "status": "unhealthy",
+            "model": MODEL_SIZE,
+            "ready": False,
+            "gpu": gpu_available,
+            "ffmpeg": shutil.which('ffmpeg'),
+            "error": "Whisper model not loaded",
+        }
+    )
+
+async def _transcribe_handler(
+    request: Request,
+    file: UploadFile = File(...),
+    language: str = Form("auto"),
+    translate_if_tamil: bool = Form(False),
+    translation_mode: str = Form("high_level"),
+    run_nlp: bool = Form(True),
+    _key_check: None = Depends(_check_api_key),
 ):
-    """
-    Receives an audio file and transcribes it using the local Whisper AI model.
-    """
+    """Receives an audio file and transcribes it using the local Whisper AI model."""
+    global _last_transcription_ts
+    logger.info(f"Transcription request from {request.client.host if request.client else 'unknown'}")
     if not stt_service or not stt_service.model:
         logger.error("Transcription requested but Whisper model is not loaded.")
         raise HTTPException(
@@ -199,22 +253,28 @@ async def transcribe_audio(
             detail={"error": "Whisper model is not available. Server might have failed to load it.", "success": False}
         )
 
+    # Reject immediately if another transcription is already in progress
+    if not _transcribe_semaphore._value:  # 0 = locked
+        raise HTTPException(status_code=503, detail={"error": "Server busy — try again shortly.", "success": False})
+
     try:
         logger.info(f"Received transcription request; language hint: {language}")
         logger.info(f"File info - name: {file.filename}, content_type: {file.content_type}")
-        
-        # Read the entire file content asynchronously
-        content = await file.read()
-        logger.info(f"Read {len(content)} bytes from uploaded file")
 
-        # Call the transcription method from the service instance
-        transcription_result = stt_service.transcribe_audio_file(
-            content,
-            file.filename or "",
-            language,
-            translate_if_tamil=translate_if_tamil,
-            translation_mode=translation_mode,
-        )
+        async with _transcribe_semaphore:
+            content = await file.read()
+            logger.info(f"Read {len(content)} bytes from uploaded file")
+            transcription_result = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: stt_service.transcribe_audio_file(
+                    content,
+                    file.filename or "",
+                    language,
+                    translate_if_tamil=translate_if_tamil,
+                    translation_mode=translation_mode,
+                )
+            )
+        _last_transcription_ts = datetime.utcnow().isoformat() + 'Z'
 
         # Prefer explicitly supplied NLP text (English) from STT service
         english_candidate = transcription_result.get("nlp_text")
@@ -345,8 +405,14 @@ async def transcribe_audio(
                                     except Exception:
                                         pass
                                 rtsp_user = os.getenv('CCTV_USER', 'admin')
-                                rtsp_pass = os.getenv('CCTV_PASS', os.getenv('CCTV_PASSWORD', 'password'))
-                                rtsp_host = os.getenv('CCTV_HOST', '192.168.1.64')
+                                # CCTV_PASSWORD is the canonical name; CCTV_PASS kept for backward compat
+                                rtsp_pass = os.getenv('CCTV_PASSWORD', os.getenv('CCTV_PASS', ''))
+                                rtsp_host = os.getenv('CCTV_HOST', '')
+                                if not rtsp_host:
+                                    playback_debug.append('CCTV_HOST not set in environment — cannot build playback URL')
+                                    raise ValueError('CCTV_HOST not configured')
+                                if not rtsp_pass:
+                                    playback_debug.append('CCTV_PASSWORD not set in environment')
                                 rtsp_port = os.getenv('CCTV_RTSP_PORT', '554')
                                 cam_int = int(camera)
 
@@ -653,6 +719,13 @@ async def transcribe_audio(
                 "success": False
             }
         )
+
+# Register /transcribe — apply slowapi rate limit only when the library is available
+if _rate_limiting_available and _limiter:
+    transcribe_audio = _limiter.limit("10/minute")(_transcribe_handler)
+else:
+    transcribe_audio = _transcribe_handler
+app.post("/transcribe")(transcribe_audio)
 
 @app.get("/config/player")
 async def get_player_config():

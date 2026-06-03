@@ -13,3 +13,4 @@ you playback from morning 11 a.m. to afternoon 12 p.m. in camera one,playback,pa
 Give playback from morning 1 to morning 2 in yesterday in camera 2.,playback,part_of_day=morning;start_time=01:00;camera=2;location=yesterday;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;end_time=02:00;fallback_strategy=plus1h;pred_score=0.6405
 Give playback of camera 2 from yesterday morning 11 am to afternoon 12 pm yesterday.,playback,part_of_day=morning;start_time=11:00;end_time=12:00;camera=2;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;pred_score=0.9118
 Give playback of camera 2 on yesterday 10 pm to 11 pm.,playback,start_time=22:00;end_time=23:00;camera=2;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;pred_score=0.8792
+yesterday 11 am to 12 pm camera 5,playback,start_time=11:00;end_time=12:00;camera=5;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;pred_score=0.8771

@@ -1,0 +1,17 @@
+[Unit]
+Description=MSPK DVR Cloud Connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mspk-connector run
+WorkingDirectory=/etc/mspk-connector
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mspk-connector
+
+[Install]
+WantedBy=multi-user.target

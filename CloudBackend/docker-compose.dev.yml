@@ -1,0 +1,9 @@
+version: "3.9"
+# Nothing to run here — Postgres and Redis are both installed locally.
+# Postgres: native Windows install
+# Redis: WSL install (redis-server running inside WSL)
+#
+# To start Redis from WSL, run in a WSL terminal:
+#   sudo service redis-server start
+#   redis-cli ping   # should return PONG
+services: {}
