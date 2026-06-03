@@ -120,10 +120,23 @@ export default function DVRScreen({ route }) {
   const mediaOptions = [
     useTcp ? '--rtsp-tcp' : '--rtsp-mcast',
     `--network-caching=${networkCachingMs}`,
+    useTcp ? `--tcp-caching=${networkCachingMs}` : '',
     '--no-stats',
     '--no-drop-late-frames',
     '--no-skip-frames',
-  ];
+    // Video codec and hardware decoding
+    '--avcodec-hw=AUTO',
+    '--ffmpeg-hw-decoding',
+    '--codec=h264,h265,mpeg2video,vp8,vp9',
+    '--enable-va',
+    // Audio/Video stream selection
+    '--sout-keep',
+    '--audio-desync=0',
+    '--no-audio-track-selection=0',
+    // Additional optimization
+    '--clock-synchro=1',
+    '--file-caching=5000',
+  ].filter(opt => opt !== '');
 
   const clearAutoStopTimers = useCallback(() => {
     if (autoStopTimerRef.current) {
@@ -494,6 +507,9 @@ export default function DVRScreen({ route }) {
               autoAspectRatio={true}
               resizeMode="contain"
               initType={2}
+              videoTrackEnabled={true}
+              automaticallyWaitsToMinimumStableBitrate={true}
+              allowsExternalPlayback={true}
               onBuffering={() => console.log('Buffering...')}
               onPlaying={() => { console.log('Playing'); setLastError(null); setEndedByTimer(false); }}
               onPaused={() => console.log('Paused')}

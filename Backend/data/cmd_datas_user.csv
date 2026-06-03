@@ -3,3 +3,13 @@ Hi  how are you?,playback,pred_score=0.7916
 Hello  how are you?,playback,pred_score=0.7952
 Cctv playback from 10 am to 5 pm,playback,start_time=10:00;end_time=17:00;pred_score=0.9348
 Play back in the morning from 10 o'clock in the. morning to 11 o' clock in the evening. Play back from 10 to 11 a.m. every day.,playback,part_of_day=morning;start_time=10:00;location=the;end_time=11:00;fallback_strategy=plus1h;pred_score=0.7857
+In the morning  you can play between 10 and 11 in the morning. You can also play between 11 and 12 in the afternoon.,playback,part_of_day=morning;start_time=11:00;location=the;end_time=12:00;fallback_strategy=plus1h;pred_score=0.7250
+"Put a camera up to 11 o’clock in the morning at 1 am. In the morning  turn around at 10 o'clock  and put a camera in the,playback,part_of_day=morning;start_time=11:00;direction=up;location=the;end_time=12:00;fallback_strategy=plus1h;pred_score=0.6452
+In the morning  you can play between 10 and 11 in the morning. You can also play between 11 and 12 in the afternoon.,playback,part_of_day=morning;start_time=11:00;location=the;end_time=12:00;fallback_strategy=plus1h;pred_score=0.7250
+Play back in the morning from 10 o'clock to 11 o' clock in theMorning. Play back from 10 to 11 a.m.,playback,part_of_day=morning;start_time=10:00;location=the;end_time=11:00;fallback_strategy=plus1h;pred_score=0.8169
+"Kem" will be available from 10 to 11 a.m. ET every day. He'll be available in the morning  afternoon and night.,playback,part_of_day=morning;start_time=10:00;end_time=11:00;location=the;pred_score=0.8348
+From 11 o'clock in the morning,playback,part_of_day=morning;start_time=11:00;location=the;end_time=12:00;fallback_strategy=plus1h;pred_score=0.7549
+you playback from morning 11 a.m. to afternoon 12 p.m. in camera one,playback,part_of_day=morning;start_time=11:00;camera=1;location=camera;end_time=12:00;fallback_strategy=plus1h;pred_score=0.7513
+Give playback from morning 1 to morning 2 in yesterday in camera 2.,playback,part_of_day=morning;start_time=01:00;camera=2;location=yesterday;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;end_time=02:00;fallback_strategy=plus1h;pred_score=0.6405
+Give playback of camera 2 from yesterday morning 11 am to afternoon 12 pm yesterday.,playback,part_of_day=morning;start_time=11:00;end_time=12:00;camera=2;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;pred_score=0.9118
+Give playback of camera 2 on yesterday 10 pm to 11 pm.,playback,start_time=22:00;end_time=23:00;camera=2;date=2026-06-02;date_range_start=2026-06-02;date_range_end=2026-06-02;pred_score=0.8792
